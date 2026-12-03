@@ -1,11 +1,11 @@
 # MacX
 
-A small desktop app (Tkinter, not web-based) for changing or randomizing your network cards' MAC addresses on Linux.
+A small desktop app for changing or randomizing your network cards' MAC addresses on **Linux** with **OpenRC** only.
 
 ## Features
 
 - Pick a network card, see its current and original MAC
-- **Randomize** a MAC: fully random (locally administered) or with a real vendor prefix (Intel, Apple, Realtek, Samsung, TP-Link, Broadcom)
+- **Randomize** a MAC: fully random (locally administered) or with a vendor prefix (Intel, Apple, Realtek, Samsung, TP-Link, Broadcom)
 - **Apply** / **Restore Original** for one card
 - **Spoof ALL Interfaces** / **Restore ALL** for every card at once, with one password prompt
 - **Spoof all on startup** checkbox: installs a small OpenRC service that randomizes every card at boot, before NetworkManager starts
@@ -44,3 +44,4 @@ python3 macx.py
 - Wi-Fi drops for a few seconds whenever a MAC changes.
 - Some drivers don't allow MAC changes. MacX tells you if a change didn't take.
 - Many networks (schools, workplaces) register devices by MAC. A new MAC can mean signing in again, and some networks' rules don't allow spoofing.
+- This program only works on Linux.
