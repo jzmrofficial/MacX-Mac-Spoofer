@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""
-MacX - a small native (Tkinter) GUI for changing a network
-interface's MAC address on Linux.
-
-Run:   python3 macx.py
-Needs: python3-tk  (Debian/Ubuntu: sudo apt install python3-tk)
-       iproute2 (`ip`), and root - either run with sudo, or the app
-       will ask for your password through pkexec when you hit Apply.
-"""
 
 import json
 import os
@@ -19,10 +10,7 @@ from pathlib import Path
 
 SYS_NET = Path("/sys/class/net")
 MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
-# Remembers each interface's MAC the first time this app sees it,
-# so "Restore" works even if the NIC doesn't expose a permanent address.
 def _real_user_home():
-    """Your home folder even when started with sudo (so sudo and non-sudo runs share one file)."""
     sudo_user = os.environ.get("SUDO_USER")
     if sudo_user and sudo_user != "root":
         import pwd
@@ -35,23 +23,36 @@ def _real_user_home():
 
 STATE_FILE = _real_user_home() / ".config" / "macx" / "original_macs.json"
 
-# Startup (boot) service. The boot copy of this script lives in a root-owned
-# folder so nothing running as your user can change what runs as root at boot.
 SYS_INSTALL_DIR = Path("/usr/local/lib/macx")
 SYS_SCRIPT = SYS_INSTALL_DIR / "macx.py"
 SYS_CONF = Path("/etc/macx.json")
-SYS_ORIGINALS = Path("/var/lib/macx/original_macs.json")  # real MACs, saved at boot
+SYS_ORIGINALS = Path("/var/lib/macx/original_macs.json")
 INIT_SCRIPT = Path("/etc/init.d/macx")
 RUNLEVEL_LINK = Path("/etc/runlevels/default/macx")
+SYSTEMD_UNIT = Path("/etc/systemd/system/macx.service")
+SYSTEMD_WANTS_LINK = Path("/etc/systemd/system/multi-user.target.wants/macx.service")
+SYSTEMD_UNIT_TEXT = """[Unit]
+Description=MacX: randomize MAC addresses before the network starts
+DefaultDependencies=no
+After=local-fs.target systemd-udevd.service systemd-modules-load.service
+Wants=network-pre.target
+Before=network-pre.target NetworkManager.service systemd-networkd.service wpa_supplicant.service iwd.service shutdown.target
+Conflicts=shutdown.target
 
-# Names used before the app was called MacX - still read, and cleaned up on toggle.
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/macx/macx.py --boot
+
+[Install]
+WantedBy=multi-user.target
+"""
+
 LEGACY_STATE_FILE = _real_user_home() / ".config" / "mac_spoofer" / "original_macs.json"
 LEGACY_SYS_ORIGINALS = Path("/var/lib/mac-spoofer/original_macs.json")
 LEGACY_RUNLEVEL_LINK = Path("/etc/runlevels/default/mac-spoofer")
 LEGACY_SYS_FILES = [Path("/etc/init.d/mac-spoofer"), Path("/etc/mac-spoofer.json"),
                     Path("/usr/local/lib/mac-spoofer"), Path("/var/lib/mac-spoofer")]
 INIT_SCRIPT_TEXT = """#!/sbin/openrc-run
-# Installed by MacX. Turn off with the app's "Spoof all on startup" box.
 description="Randomize MAC addresses before the network starts"
 
 depend() {
@@ -66,7 +67,6 @@ start() {
 }
 """
 
-# A few real vendor prefixes (OUIs) so a random MAC can look like a normal card.
 VENDOR_OUIS = {
     "Random (locally administered)": None,
     "Intel": ["00:1b:21", "3c:a9:f4", "a4:4e:31", "f8:16:54"],
@@ -78,10 +78,7 @@ VENDOR_OUIS = {
 }
 
 
-# ----------------------------------------------------------------- logic ---
-
 def list_interfaces():
-    """Physical-ish interfaces that have a changeable MAC (skips lo, veth, bridges, tunnels)."""
     out = []
     if not SYS_NET.exists():
         return out
@@ -90,7 +87,7 @@ def list_interfaces():
         if name == "lo" or name.startswith(("veth", "br-", "docker", "virbr")):
             continue
         mac = read_mac(name)
-        if not mac or mac == "00:00:00:00:00:00":  # tunnels like wg0 have no MAC
+        if not mac or mac == "00:00:00:00:00:00":
             continue
         out.append(name)
     return out
@@ -104,7 +101,6 @@ def read_mac(iface):
 
 
 def read_permanent_mac(iface):
-    """Burned-in MAC via ethtool if available, else the one we saved earlier."""
     if shutil.which("ethtool"):
         try:
             r = subprocess.run(["ethtool", "-P", iface], capture_output=True, text=True, timeout=3)
@@ -125,7 +121,6 @@ def _read_json(path):
 
 
 def load_saved():
-    """Saved original MACs. The boot service's record wins: it reads them straight off the hardware."""
     saved = {}
     for f in (LEGACY_STATE_FILE, STATE_FILE, LEGACY_SYS_ORIGINALS, SYS_ORIGINALS):
         saved.update({k: v for k, v in _read_json(f).items() if v})
@@ -133,7 +128,6 @@ def load_saved():
 
 
 def is_hardware_mac(iface):
-    """True if the kernel says the current MAC is the card's own (not set by software)."""
     try:
         return (SYS_NET / iface / "addr_assign_type").read_text().strip() == "0"
     except OSError:
@@ -148,13 +142,11 @@ def is_up(iface):
 
 
 def remember_original(iface):
-    """Save the current MAC as 'original' the first time we see this interface."""
     saved = load_saved()
     if iface not in saved:
         saved[iface] = read_mac(iface)
         STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
         STATE_FILE.write_text(json.dumps(saved, indent=2))
-        # Under sudo, hand the file back to the real user so normal runs can still update it.
         uid, gid = os.environ.get("SUDO_UID"), os.environ.get("SUDO_GID")
         if os.geteuid() == 0 and uid and gid:
             for p in (STATE_FILE.parent, STATE_FILE):
@@ -165,7 +157,6 @@ def remember_original(iface):
 
 
 def default_interface(ifaces):
-    """The interface your internet actually goes through (default route), else the first one."""
     try:
         r = subprocess.run(["ip", "route", "show", "default"], capture_output=True, text=True, timeout=3)
         m = re.search(r"\bdev (\S+)", r.stdout)
@@ -184,7 +175,6 @@ def normalize_mac(text):
 
 
 def validate_mac(mac):
-    """Return an error string, or None if the MAC is usable."""
     if not MAC_RE.match(mac):
         return "Format must be like 02:1a:2b:3c:4d:5e"
     first = int(mac[:2], 16)
@@ -201,7 +191,6 @@ def random_mac(vendor="Random (locally administered)"):
         prefix = random.choice(ouis)
         tail = [random.randint(0, 255) for _ in range(3)]
         return prefix + ":" + ":".join(f"{b:02x}" for b in tail)
-    # Locally administered (bit 1 set), unicast (bit 0 clear).
     first = (random.randint(0, 255) & 0xFC) | 0x02
     rest = [random.randint(0, 255) for _ in range(5)]
     return ":".join(f"{b:02x}" for b in [first] + rest)
@@ -212,8 +201,6 @@ def set_mac(iface, mac):
 
 
 def set_macs(changes):
-    """Set several MACs at once ({iface: mac}) with a single password prompt.
-    Each interface: down -> set address -> up. One failing doesn't stop the rest."""
     if not changes:
         return
     ip = shutil.which("ip") or "/usr/sbin/ip"
@@ -227,7 +214,7 @@ def set_macs(changes):
             f"{ip} link set dev {iface} down; "
             f"{ip} link set dev {iface} address {mac} || {{ echo 'failed on {iface}' >&2; rc=1; }}"
         )
-        if is_up(iface):  # leave cards that were down (e.g. at boot) down
+        if is_up(iface):
             step += f"; {ip} link set dev {iface} up"
         parts.append(step)
     parts.append("exit $rc")
@@ -243,18 +230,27 @@ def set_macs(changes):
         raise RuntimeError((r.stderr or r.stdout or "ip command failed").strip())
 
 
-# ------------------------------------------------------- startup service ---
-
 def _link_exists(p):
     return p.exists() or p.is_symlink()
 
 
+def init_system():
+    if Path("/run/systemd/system").is_dir():
+        return "systemd"
+    if Path("/sbin/openrc-run").exists() or Path("/sbin/rc-update").exists():
+        return "openrc"
+    return None
+
+
+def _systemctl():
+    return shutil.which("systemctl") or "/usr/bin/systemctl"
+
+
 def boot_enabled():
-    return _link_exists(RUNLEVEL_LINK) or _link_exists(LEGACY_RUNLEVEL_LINK)
+    return any(_link_exists(p) for p in (RUNLEVEL_LINK, LEGACY_RUNLEVEL_LINK, SYSTEMD_WANTS_LINK))
 
 
 def _remove_legacy_service():
-    """Switch off and delete the service installed under the old 'mac-spoofer' name."""
     if _link_exists(LEGACY_RUNLEVEL_LINK):
         subprocess.run(["/sbin/rc-update", "del", "mac-spoofer", "default"], check=False)
     for p in LEGACY_SYS_FILES:
@@ -273,7 +269,6 @@ def _write_root_file(path, text, mode):
 
 
 def record_hardware_macs(ifaces):
-    """Save the real MAC of every card that's still on its factory address."""
     saved = _read_json(SYS_ORIGINALS)
     for i in ifaces:
         if is_hardware_mac(i):
@@ -282,10 +277,9 @@ def record_hardware_macs(ifaces):
 
 
 def cmd_boot():
-    """Run by the startup service (as root, before NetworkManager)."""
     import time
     ifaces = list_interfaces()
-    for _ in range(10):  # Wi-Fi firmware can appear a moment late
+    for _ in range(10):
         if any(i.startswith(("wl", "en", "eth")) for i in ifaces):
             break
         time.sleep(0.5)
@@ -302,25 +296,34 @@ def cmd_boot():
 
 
 def cmd_enable_boot(vendor):
-    """Install the root-owned boot copy + OpenRC service and switch it on (run as root)."""
     if vendor not in VENDOR_OUIS:
         raise SystemExit(f"Unknown vendor style: {vendor}")
+    init = init_system()
+    if init is None:
+        raise SystemExit("Startup spoofing needs systemd or OpenRC, and neither was found.")
     SYS_INSTALL_DIR.mkdir(parents=True, exist_ok=True)
     os.chmod(SYS_INSTALL_DIR, 0o755)
     _write_root_file(SYS_SCRIPT, Path(__file__).read_text(), 0o755)
     _write_root_file(SYS_CONF, json.dumps({"vendor": vendor}, indent=2), 0o644)
-    _write_root_file(INIT_SCRIPT, INIT_SCRIPT_TEXT, 0o755)
     record_hardware_macs(list_interfaces())
-    legacy = _read_json(LEGACY_SYS_ORIGINALS)  # keep real MACs the old service saved
+    legacy = _read_json(LEGACY_SYS_ORIGINALS)
     if legacy:
         merged = {**legacy, **_read_json(SYS_ORIGINALS)}
         _write_root_file(SYS_ORIGINALS, json.dumps(merged, indent=2), 0o644)
-    subprocess.run(["/sbin/rc-update", "add", "macx", "default"], check=True)
+    if init == "systemd":
+        _write_root_file(SYSTEMD_UNIT, SYSTEMD_UNIT_TEXT, 0o644)
+        subprocess.run([_systemctl(), "daemon-reload"], check=True)
+        subprocess.run([_systemctl(), "enable", "macx.service"], check=True)
+    else:
+        _write_root_file(INIT_SCRIPT, INIT_SCRIPT_TEXT, 0o755)
+        subprocess.run(["/sbin/rc-update", "add", "macx", "default"], check=True)
     _remove_legacy_service()
     return 0
 
 
 def cmd_disable_boot():
+    if _link_exists(SYSTEMD_WANTS_LINK):
+        subprocess.run([_systemctl(), "disable", "macx.service"], check=True)
     if _link_exists(RUNLEVEL_LINK):
         subprocess.run(["/sbin/rc-update", "del", "macx", "default"], check=True)
     if _link_exists(LEGACY_RUNLEVEL_LINK):
@@ -329,7 +332,6 @@ def cmd_disable_boot():
 
 
 def toggle_boot(enable, vendor):
-    """Called from the GUI: re-runs this script as root (one password prompt)."""
     me = str(Path(__file__).resolve())
     args = ["--enable-boot", vendor] if enable else ["--disable-boot"]
     cmd = ["/usr/bin/python3", "-I", me] + args
@@ -341,8 +343,6 @@ def toggle_boot(enable, vendor):
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout or "failed").strip())
 
-
-# ------------------------------------------------------------------- GUI ---
 
 def run_gui():
     import tkinter as tk
@@ -401,9 +401,14 @@ def run_gui():
     ttk.Button(all_btns, text="Restore ALL", command=lambda: restore_all()).grid(row=0, column=1, padx=6)
 
     boot_var = tk.BooleanVar(value=boot_enabled())
-    ttk.Checkbutton(all_btns, text="Spoof all on startup (uses the vendor style above)",
-                    variable=boot_var, command=lambda: on_boot_toggle()).grid(
-        row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+    init = init_system()
+    boot_label = ("Spoof all on startup (uses the vendor style above)" if init
+                  else "Spoof on startup: needs systemd or OpenRC")
+    boot_box = ttk.Checkbutton(all_btns, text=boot_label,
+                               variable=boot_var, command=lambda: on_boot_toggle())
+    boot_box.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+    if not init:
+        boot_box.state(["disabled"])
 
     def on_boot_toggle():
         want = boot_var.get()
@@ -467,7 +472,7 @@ def run_gui():
 
     def refresh_info(*_):
         for i in iface_box["values"]:
-            remember_original(i)  # so Restore ALL knows every card's real MAC
+            remember_original(i)
         refresh_overview()
         iface = iface_var.get()
         if not iface:
