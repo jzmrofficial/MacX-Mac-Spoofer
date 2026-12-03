@@ -1,0 +1,46 @@
+# MacX
+
+A small desktop app (Tkinter, not web-based) for changing or randomizing your network cards' MAC addresses on Linux.
+
+## Features
+
+- Pick a network card, see its current and original MAC
+- **Randomize** a MAC: fully random (locally administered) or with a real vendor prefix (Intel, Apple, Realtek, Samsung, TP-Link, Broadcom)
+- **Apply** / **Restore Original** for one card
+- **Spoof ALL Interfaces** / **Restore ALL** for every card at once, with one password prompt
+- **Spoof all on startup** checkbox: installs a small OpenRC service that randomizes every card at boot, before NetworkManager starts
+- Asks for your password with a normal pop-up (pkexec), or run it with `sudo`
+
+## Requirements
+
+- Linux with `ip` (iproute2)
+- Python 3 with Tkinter: `sudo apt install python3-tk`
+- `pkexec` (polkit) for the password pop-up
+- The startup feature needs OpenRC (`rc-update`). Everything else works on any init system.
+
+## Install
+
+```sh
+git clone <this repo> macx
+cd macx
+./install-launcher.sh
+```
+
+MacX now shows up in your app menu and on your Desktop. You can also run it directly:
+
+```sh
+python3 macx.py
+```
+
+## How it works
+
+- MACs are set with `ip link set dev <card> address <mac>`, taking the card down and back up while it does this.
+- Changes last until you reboot (unless startup spoofing is on) or click Restore.
+- Original MACs are saved the first time MacX sees each card (`~/.config/macx/`). The startup service also saves the factory MACs at boot (`/var/lib/macx/`).
+- The startup service runs a root-owned copy of the script from `/usr/local/lib/macx/`, so nothing running as your user can change what runs as root at boot. Untick the checkbox to turn it off.
+
+## Notes
+
+- Wi-Fi drops for a few seconds whenever a MAC changes.
+- Some drivers don't allow MAC changes. MacX tells you if a change didn't take.
+- Many networks (schools, workplaces) register devices by MAC. A new MAC can mean signing in again, and some networks' rules don't allow spoofing.
