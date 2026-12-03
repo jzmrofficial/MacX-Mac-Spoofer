@@ -24,10 +24,10 @@ A small desktop app for changing or randomizing your network cards' MAC addresse
 
 ### Debian, Ubuntu, Mint (.deb)
 
-Download `macx_<version>_all.deb` from the [Releases](../../releases) page, then:
+Download `macx_<version>_all_jzmrofficial.deb` from the [Releases](../../releases) page, then:
 
 ```sh
-sudo apt install ./macx_1.0.0_all.deb
+sudo apt install ./macx_1.1.0_all_jzmrofficial.deb
 ```
 
 apt installs the requirements automatically. MacX shows up in your app menu, and `macx` runs it from a terminal. To uninstall: `sudo apt remove macx` (this also turns off startup spoofing), or `sudo apt purge macx` to delete its saved settings too.
@@ -65,7 +65,7 @@ python3 macx.py
 ## Building the .deb
 
 ```sh
-./build-deb.sh 1.0.0
+./build-deb.sh 1.1.0
 ```
 
-The package is written to `dist/macx_1.0.0_all.deb`.
+The package is written to `dist/macx_1.1.0_all_jzmrofficial.deb`.

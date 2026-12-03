@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 umask 022
-VERSION="${1:-1.0.0}"
+VERSION="${1:-1.1.0}"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 OUT="$DIR/dist"
 PKG="$OUT/macx_${VERSION}_all"
@@ -66,6 +66,6 @@ Description: Desktop MAC address spoofer
  with optional spoofing at startup (systemd or OpenRC).
 EOF
 
-dpkg-deb --root-owner-group --build "$PKG" "$OUT/macx_${VERSION}_all.deb" >/dev/null
+dpkg-deb --root-owner-group --build "$PKG" "$OUT/macx_${VERSION}_all_jzmrofficial.deb" >/dev/null
 rm -rf "$PKG"
-echo "$OUT/macx_${VERSION}_all.deb"
+echo "$OUT/macx_${VERSION}_all_jzmrofficial.deb"
