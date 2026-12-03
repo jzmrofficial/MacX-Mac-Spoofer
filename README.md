@@ -14,19 +14,22 @@ A small desktop app for changing or randomizing your network cards' MAC addresse
 ## Requirements
 
 - Linux with `ip` (iproute2)
-- Python 3 with Tkinter: `sudo apt install python3-tk`
+- Python 3 with Tkinter
 - `pkexec` (polkit) for the password pop-up
 - The startup feature needs systemd or OpenRC. Everything else works on any init system.
+
+`install-requirements.sh` installs all of these for you. It works with apt (Debian, Ubuntu, Mint), dnf/yum (Fedora, RHEL), pacman (Arch, Manjaro), zypper (openSUSE), xbps (Void) and apk (Alpine). It skips anything you already have.
 
 ## Install
 
 ```sh
 git clone <this repo> macx
 cd macx
+./install-requirements.sh
 ./install-launcher.sh
 ```
 
-MacX now shows up in your app menu and on your Desktop. You can also run it directly:
+The first script installs the requirements (it asks for your password). The second adds MacX to your app menu and Desktop. You can also run it directly:
 
 ```sh
 python3 macx.py
