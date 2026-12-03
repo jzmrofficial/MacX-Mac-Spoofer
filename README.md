@@ -22,6 +22,18 @@ A small desktop app for changing or randomizing your network cards' MAC addresse
 
 ## Install
 
+### Debian, Ubuntu, Mint (.deb)
+
+Download `macx_<version>_all.deb` from the [Releases](../../releases) page, then:
+
+```sh
+sudo apt install ./macx_1.0.0_all.deb
+```
+
+apt installs the requirements automatically. MacX shows up in your app menu, and `macx` runs it from a terminal. To uninstall: `sudo apt remove macx` (this also turns off startup spoofing), or `sudo apt purge macx` to delete its saved settings too.
+
+### Any Linux (from source)
+
 ```sh
 git clone <this repo> macx
 cd macx
@@ -49,3 +61,11 @@ python3 macx.py
 - Some drivers don't allow MAC changes. MacX tells you if a change didn't take.
 - Many networks (schools, workplaces) register devices by MAC. A new MAC can mean signing in again, and some networks' rules don't allow spoofing.
 - This program only works on Linux.
+
+## Building the .deb
+
+```sh
+./build-deb.sh 1.0.0
+```
+
+The package is written to `dist/macx_1.0.0_all.deb`.
